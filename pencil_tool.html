@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pencil Artist Pro</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#f2f0e9;overflow:hidden;font-family:system-ui,sans-serif;user-select:none}
+
+/* main canvas */
+#cv{position:fixed;top:0;left:0;cursor:crosshair}
+
+/* toolbar */
+#bar{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border-bottom:1px solid rgba(0,0,0,.06);font-size:11px}
+#bar .logo{font-weight:900;letter-spacing:2px;opacity:.5;text-transform:uppercase;font-style:italic}
+#bar .logo b{color:#2563eb;font-style:normal}
+#bar .g{display:flex;gap:5px;align-items:center}
+#bar button,#bar label{padding:5px 12px;border-radius:16px;border:none;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center}
+#bar button:active,#bar label:active{transform:scale(.95)}
+.bk{background:#000;color:#fff}.gy{background:#e5e7eb;color:#333}
+.sel{background:#2563eb;color:#fff}
+
+/* mode indicator */
+#modeLabel{position:fixed;top:42px;left:50%;transform:translateX(-50%);z-index:15;padding:4px 14px;border-radius:12px;background:rgba(0,0,0,.06);font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:1px;pointer-events:none;transition:opacity .3s}
+
+/* welcome */
+#welcome{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#welcome p{font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:4px;opacity:.25}
+#welcome.off{display:none}
+
+/* loader */
+#loader{position:fixed;inset:0;z-index:30;background:rgba(255,255,255,.4);display:none;align-items:center;justify-content:center}
+#loader.on{display:flex}
+#loader i{width:28px;height:28px;border:3px solid #2563eb;border-top-color:transparent;border-radius:50%;animation:sp .5s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* panel */
+#panel{position:fixed;bottom:0;left:0;right:0;z-index:20;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);border-top:1px solid rgba(0,0,0,.05);border-radius:16px 16px 0 0;box-shadow:0 -3px 16px rgba(0,0,0,.07);transform:translateY(calc(100% - 36px));transition:transform .25s ease}
+#panel.open{transform:translateY(0)}
+#ph{height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#ph i{width:32px;height:4px;background:#cbd5e1;border-radius:3px}
+#pb{padding:0 20px 20px;max-height:50vh;overflow-y:auto}
+
+/* controls */
+.row{display:flex;gap:4px;margin-bottom:10px}
+.mbtn{flex:1;padding:7px;text-align:center;font-size:10px;font-weight:800;border-radius:7px;cursor:pointer;color:#94a3b8;background:#f1f5f9;transition:all .15s}
+.mbtn.on{background:#fff;color:#1e293b;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.tbtn{flex:1;padding:7px;text-align:center;font-size:10px;font-weight:800;border:1px solid #e5e7eb;border-radius:8px;cursor:pointer;color:#94a3b8;background:#fafafa;transition:all .15s}
+.tbtn.on{color:#2563eb;border-color:#93c5fd;background:#eff6ff}
+.sg{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;margin-bottom:12px}
+.sg label{display:flex;justify-content:space-between;font-size:9px;font-weight:800;color:#94a3b8;text-transform:uppercase;margin-bottom:3px}
+.sg label b{color:#2563eb}
+input[type=range]{-webkit-appearance:none;width:100%;height:4px;background:#e2e8f0;border-radius:2px;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;background:#2563eb;border-radius:50%;cursor:pointer;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.ar{display:flex;gap:6px}
+.ar button{flex:1;padding:10px;border:none;border-radius:10px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1px;cursor:pointer}
+</style>
+</head>
+<body>
+
+<canvas id="cv"></canvas>
+<div id="welcome"><p>導入圖片 / Ctrl+V / 直接畫</p></div>
+<div id="loader"><i></i></div>
+<div id="modeLabel">✏️ 畫筆模式</div>
+
+<div id="bar">
+  <div class="logo">Pencil <b>Pro</b></div>
+  <div class="g">
+    <button class="sel" id="bDraw">✏️ 畫筆</button>
+    <button class="gy" id="bFilter">🎨 濾鏡</button>
+    <label class="bk"><input type="file" id="fileIn" accept="image/*" style="display:none">導入</label>
+    <button class="gy" id="bUndo">↩</button>
+    <button class="gy" id="bClear">清除</button>
+    <button class="gy" id="bSave">儲存</button>
+  </div>
+</div>
+
+<div id="panel">
+  <div id="ph"><i></i></div>
+  <div id="pb">
+    <!-- shared -->
+    <div class="sg">
+      <div><label>筆觸粗細 <b id="vSz">0.5</b></label><input type="range" id="rSz" min="0.3" max="10" step="0.1" value="0.5"></div>
+      <div><label>抖動量 <b id="vJt">4</b></label><input type="range" id="rJt" min="0" max="20" step="0.5" value="4"></div>
+      <div><label>濃度 <b id="vOp">0.4</b></label><input type="range" id="rOp" min="0.05" max="0.8" step="0.01" value="0.4"></div>
+      <div><label>筆色 <b id="vClr">#1e1e1e</b></label><input type="color" id="rClr" value="#1e1e1e" style="width:100%;height:24px;border:none;cursor:pointer"></div>
+    </div>
+    <!-- filter only -->
+    <div id="filterOpts" style="display:none">
+      <div class="row">
+        <div class="mbtn on" data-m="organic">有機合併</div>
+        <div class="mbtn" data-m="canny">Canny 骨架</div>
+      </div>
+      <div class="row">
+        <div class="tbtn" id="tColor">彩色鉛筆: OFF</div>
+        <div class="tbtn" id="tHatch">自動排線: OFF</div>
+      </div>
+      <div class="sg">
+        <div><label>間距 <b id="vSp">8px</b></label><input type="range" id="rSp" min="1" max="50" value="8"></div>
+        <div><label>線長 <b id="vSl">12</b></label><input type="range" id="rSl" min="0" max="40" value="12"></div>
+        <div><label>Canny靈敏 <b id="vSn">60</b></label><input type="range" id="rSn" min="10" max="180" value="60"></div>
+        <div><label>FPS <b id="vFp">5</b></label><input type="range" id="rFp" min="1" max="60" value="5"></div>
+      </div>
+      <div class="ar">
+        <button style="background:#000;color:#fff" id="btnPlay">播放動畫</button>
+        <button style="background:#f1f5f9;color:#64748b" id="btnRescan">重掃</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+!function(){
+  var cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+  var W,H;
+  var imgLoaded=false; // true after import, locks canvas size to image
+  function resize(){
+    if(imgLoaded) return; // don't resize canvas when image is loaded
+    W=cv.width=innerWidth;H=cv.height=innerHeight;
+    cv.style.width='100%'; cv.style.height='100%';
+    redraw();
+  }
+  addEventListener('resize',function(){if(!imgLoaded)resize();else fitCanvas()});
+  function fitCanvas(){
+    var vw=innerWidth,vh=innerHeight;
+    var sc=Math.min(vw/W,vh/H)*zoom;
+    cv.style.width=Math.round(W*sc)+'px';
+    cv.style.height=Math.round(H*sc)+'px';
+    cv.style.position='fixed';
+    cv.style.left=Math.round((vw-W*sc)/2)+'px';
+    cv.style.top=Math.round((vh-H*sc)/2)+'px';
+    cv.style.transform='none';
+  }
+
+  // --- state ---
+  var appMode='draw'; // 'draw' or 'filter'
+  var strokes=[]; // saved freehand strokes as image snapshots
+  var undoStack=[];
+  var bgImg=null; // imported image
+  var bgOpacity=0.3;
+
+  // filter state
+  var filterMode='organic', filterColorMode=false, filterHatchMode=false;
+  var filterPlaying=false, filterLastFrame=0, filterFps=5;
+  var rawPts=[], pts=[];
+  var fImgW=0, fImgH=0, fSrcImg=null;
+
+  // drawing state
+  var drawing=false, lastX=0, lastY=0;
+  var drawCanvas=document.createElement('canvas'); // persistent drawing layer
+  var drawCtx=drawCanvas.getContext('2d');
+
+  // --- init ---
+  function init(){
+    resize();
+    drawCanvas.width=W; drawCanvas.height=H;
+    drawCtx.lineCap='round'; drawCtx.lineJoin='round';
+  }
+
+  function ensureDrawSize(){
+    if(drawCanvas.width!==W||drawCanvas.height!==H){
+      var tmp=document.createElement('canvas');
+      tmp.width=drawCanvas.width; tmp.height=drawCanvas.height;
+      tmp.getContext('2d').drawImage(drawCanvas,0,0);
+      drawCanvas.width=W; drawCanvas.height=H;
+      drawCtx.drawImage(tmp,0,0);
+      drawCtx.lineCap='round'; drawCtx.lineJoin='round';
+    }
+  }
+
+  // --- redraw composites everything ---
+  function redraw(){
+    ctx.fillStyle='#f2f0e9';
+    ctx.fillRect(0,0,W,H);
+
+    // background image (disabled - filter only uses edge data)
+
+    // freehand drawing layer
+    ensureDrawSize();
+    ctx.drawImage(drawCanvas,0,0);
+
+    // filter strokes
+    if(appMode==='filter' && pts.length>0) renderFilter();
+  }
+
+  // --- DRAW MODE ---
+  function getPos(e){
+    var sx,sy;
+    if(e.touches){sx=e.touches[0].clientX;sy=e.touches[0].clientY}
+    else{sx=e.clientX;sy=e.clientY}
+    // compensate CSS zoom: canvas is scaled from center
+    var rect=cv.getBoundingClientRect();
+    return {x:(sx-rect.left)*(W/rect.width), y:(sy-rect.top)*(H/rect.height)};
+  }
+
+  function startDraw(e){
+    if(appMode!=='draw') return;
+    if(e.target.closest('#bar,#panel')) return;
+    e.preventDefault();
+    drawing=true;
+    saveUndo();
+    var p=getPos(e);
+    lastX=p.x; lastY=p.y;
+  }
+
+  function moveDraw(e){
+    if(!drawing) return;
+    e.preventDefault();
+    var p=getPos(e);
+    var dx=p.x-lastX, dy=p.y-lastY;
+    var dist=Math.sqrt(dx*dx+dy*dy);
+    if(dist<2) return;
+
+    var size=parseFloat(document.getElementById('rSz').value);
+    var jitter=parseFloat(document.getElementById('rJt').value);
+    var opacity=parseFloat(document.getElementById('rOp').value);
+    var color=document.getElementById('rClr').value;
+
+    // convert hex to rgb
+    var r=parseInt(color.slice(1,3),16), g=parseInt(color.slice(3,5),16), b=parseInt(color.slice(5,7),16);
+
+    var steps=Math.max(1, Math.floor(dist/2));
+    for(var i=0;i<steps;i++){
+      var t=i/steps;
+      var cx=lastX+dx*t, cy=lastY+dy*t;
+
+      // jitter offset
+      var jx=(Math.random()-.5)*jitter;
+      var jy=(Math.random()-.5)*jitter;
+
+      // random opacity variation
+      var op=opacity*(0.5+Math.random()*0.5);
+
+      drawCtx.strokeStyle='rgba('+r+','+g+','+b+','+op+')';
+      drawCtx.lineCap='round';
+      drawCtx.lineWidth=Math.max(0.5, size*(0.7+Math.random()*0.6));
+
+      // short shaky segment
+      var ang=Math.atan2(dy,dx)+((Math.random()-.5)*0.5);
+      var segLen=size*2*(0.5+Math.random());
+
+      drawCtx.beginPath();
+      drawCtx.moveTo(cx+jx, cy+jy);
+      // add slight curve for natural feel
+      var mx=cx+jx+(Math.random()-.5)*jitter*0.5;
+      var my=cy+jy+(Math.random()-.5)*jitter*0.5;
+      drawCtx.quadraticCurveTo(mx, my, cx+jx+Math.cos(ang)*segLen, cy+jy+Math.sin(ang)*segLen);
+      drawCtx.stroke();
+    }
+
+    lastX=p.x; lastY=p.y;
+    redraw();
+  }
+
+  function endDraw(){drawing=false}
+
+  cv.addEventListener('mousedown',startDraw);
+  addEventListener('mousemove',moveDraw);
+  addEventListener('mouseup',endDraw);
+  cv.addEventListener('touchstart',startDraw,{passive:false});
+  cv.addEventListener('touchmove',moveDraw,{passive:false});
+  addEventListener('touchend',endDraw);
+
+  // --- ZOOM (CSS transform on canvas) ---
+  var zoom=1;
+  function applyZoom(){
+    if(imgLoaded) fitCanvas();
+    else{cv.style.transformOrigin='center center';cv.style.transform='scale('+zoom+')'}
+  }
+  cv.addEventListener('wheel',function(e){
+    e.preventDefault();
+    zoom*=e.deltaY>0?0.92:1.08;
+    zoom=Math.max(0.1,Math.min(zoom,10));
+    applyZoom();
+  },{passive:false});
+
+  // --- UNDO ---
+  function saveUndo(){
+    var snap=document.createElement('canvas');
+    snap.width=drawCanvas.width; snap.height=drawCanvas.height;
+    snap.getContext('2d').drawImage(drawCanvas,0,0);
+    undoStack.push(snap);
+    if(undoStack.length>30) undoStack.shift();
+  }
+  document.getElementById('bUndo').onclick=function(){
+    var snap=undoStack.pop();
+    if(snap){
+      drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);
+      drawCtx.drawImage(snap,0,0);
+      redraw();
+    }
+  };
+
+  // --- CLEAR ---
+  document.getElementById('bClear').onclick=function(){
+    saveUndo();
+    drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);
+    bgImg=null; fSrcImg=null; rawPts=[]; pts=[];
+    document.getElementById('welcome').classList.remove('off');
+    redraw();
+  };
+
+  // --- SAVE ---
+  document.getElementById('bSave').onclick=function(){
+    var a=document.createElement('a'); a.download='pencil_art.png'; a.href=cv.toDataURL(); a.click();
+  };
+
+  // --- IMPORT ---
+  document.getElementById('fileIn').addEventListener('change',function(e){
+    var f=e.target.files[0]; if(f) loadImage(f);
+    this.value=''; // allow re-import same file
+  });
+
+  // --- PASTE ---
+  addEventListener('paste',function(e){
+    var items=e.clipboardData.items;
+    for(var i=0;i<items.length;i++){
+      if(items[i].type.indexOf('image')!==-1){loadImage(items[i].getAsFile());break}
+    }
+  });
+
+  function loadImage(file){
+    var reader=new FileReader();
+    reader.onload=function(ev){
+      var img=new Image();
+      img.onload=function(){
+        bgImg=img;
+        document.getElementById('welcome').classList.add('off');
+        // set canvas to exact image dimensions
+        W=cv.width=img.width; H=cv.height=img.height;
+        drawCanvas.width=W; drawCanvas.height=H;
+        drawCtx.lineCap='round'; drawCtx.lineJoin='round';
+        imgLoaded=true;
+        fitCanvas();
+        // auto switch to filter mode on import
+        appMode='filter';
+        document.getElementById('bDraw').className='gy';
+        document.getElementById('bFilter').className='sel';
+        document.getElementById('filterOpts').style.display='';
+        document.getElementById('modeLabel').textContent='🎨 濾鏡模式';
+        cv.style.cursor='default';
+        fSrcImg=img;
+        fImgW=img.width; fImgH=img.height;
+        processFilter();
+      };
+      img.src=ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // --- MODE SWITCH ---
+  var bDraw=document.getElementById('bDraw'), bFilter=document.getElementById('bFilter');
+  var filterOpts=document.getElementById('filterOpts');
+  var modeLabel=document.getElementById('modeLabel');
+
+  bDraw.onclick=function(){
+    appMode='draw'; bDraw.className='sel'; bFilter.className='gy';
+    filterOpts.style.display='none'; modeLabel.textContent='✏️ 畫筆模式';
+    cv.style.cursor='crosshair'; redraw();
+  };
+  bFilter.onclick=function(){
+    appMode='filter'; bFilter.className='sel'; bDraw.className='gy';
+    filterOpts.style.display=''; modeLabel.textContent='🎨 濾鏡模式';
+    cv.style.cursor='default';
+    if(bgImg && !fSrcImg){
+      fSrcImg=bgImg;
+      fImgW=bgImg.width; fImgH=bgImg.height;
+      processFilter();
+    }
+    redraw();
+  };
+
+  // --- FILTER ENGINE ---
+  function processFilter(){
+    if(!fSrcImg) return;
+    document.getElementById('loader').classList.add('on');
+    setTimeout(function(){
+      try{
+        var tc=document.createElement('canvas');
+        tc.width=fImgW; tc.height=fImgH;
+        var tx=tc.getContext('2d');
+        tx.drawImage(fSrcImg,0,0,fImgW,fImgH);
+        var origData=tx.getImageData(0,0,fImgW,fImgH);
+        if(filterMode==='canny') doCanny(origData);
+        else doOrganic(origData);
+        doSubsample();
+      }catch(err){console.error(err)}
+      document.getElementById('loader').classList.remove('on');
+      redraw();
+      if(filterPlaying) requestAnimationFrame(filterLoop);
+    },30);
+  }
+
+  function doOrganic(origData){
+    var tc=document.createElement('canvas'); tc.width=fImgW; tc.height=fImgH;
+    var tx=tc.getContext('2d');
+    if(typeof tx.filter!=='undefined'){
+      tx.filter='grayscale(1) blur(4px) contrast(500%)';
+      tx.drawImage(fSrcImg,0,0,fImgW,fImgH);
+    }else{
+      tx.drawImage(fSrcImg,0,0,fImgW,fImgH);
+      var fd=tx.getImageData(0,0,fImgW,fImgH);
+      for(var i=0;i<fd.data.length;i+=4){
+        var g=fd.data[i]*.299+fd.data[i+1]*.587+fd.data[i+2]*.114;
+        fd.data[i]=fd.data[i+1]=fd.data[i+2]=g;
+      }
+      tx.putImageData(fd,0,0);
+    }
+    var d=tx.getImageData(0,0,fImgW,fImgH).data;
+    var od=origData.data;
+    rawPts=[];
+    for(var y=1;y<fImgH-1;y++){
+      for(var x=1;x<fImgW-1;x++){
+        var idx=(y*fImgW+x)*4;
+        if(d[idx]<120){
+          var hG=d[(y*fImgW+x+1)*4]-d[(y*fImgW+x-1)*4];
+          var vG=d[((y+1)*fImgW+x)*4]-d[((y-1)*fImgW+x)*4];
+          rawPts.push({x:x,y:y,angle:Math.atan2(vG,hG),mag:255-d[idx],r:od[idx],g:od[idx+1],b:od[idx+2]});
+        }
+      }
+    }
+  }
+
+  function doCanny(origData){
+    var w=fImgW,h=fImgH,d=origData.data;
+    var gray=new Float32Array(w*h);
+    for(var i=0;i<d.length;i+=4) gray[i/4]=d[i]*.299+d[i+1]*.587+d[i+2]*.114;
+    var gX=new Float32Array(w*h),gY=new Float32Array(w*h),mag=new Float32Array(w*h);
+    for(var y=1;y<h-1;y++){for(var x=1;x<w-1;x++){
+      var p=y*w+x;
+      var gx=-gray[p-w-1]+gray[p-w+1]-2*gray[p-1]+2*gray[p+1]-gray[p+w-1]+gray[p+w+1];
+      var gy=-gray[p-w-1]-2*gray[p-w]-gray[p-w+1]+gray[p+w-1]+2*gray[p+w]+gray[p+w+1];
+      gX[p]=gx;gY[p]=gy;mag[p]=Math.sqrt(gx*gx+gy*gy);
+    }}
+    rawPts=[];
+    var sense=parseInt(document.getElementById('rSn').value);
+    for(var i=0;i<mag.length;i++){
+      if(mag[i]>sense){var x=i%w,y=Math.floor(i/w);
+        rawPts.push({x:x,y:y,angle:Math.atan2(gY[i],gX[i]),mag:mag[i],r:d[i*4],g:d[i*4+1],b:d[i*4+2]});
+      }
+    }
+  }
+
+  function doSubsample(){
+    var sp=Math.max(1,parseInt(document.getElementById('rSp').value));
+    var grid={};pts=[];
+    for(var i=0;i<rawPts.length;i++){
+      var p=rawPts[i],k=Math.floor(p.x/sp)+'_'+Math.floor(p.y/sp);
+      if(!grid[k]||p.mag>grid[k].mag) grid[k]=p;
+    }
+    for(var k in grid) pts.push(grid[k]);
+  }
+
+  function renderFilter(){
+    var jit=parseFloat(document.getElementById('rJt').value);
+    var sLen=parseInt(document.getElementById('rSl').value);
+    var opB=parseFloat(document.getElementById('rOp').value);
+    var szB=parseFloat(document.getElementById('rSz').value);
+    ctx.save();
+    for(var i=0;i<pts.length;i++){
+      var p=pts[i], ang=p.angle+Math.PI/2;
+      for(var j=0;j<2;j++){
+        var op=opB*(0.6+Math.random()*.4);
+        var clr=document.getElementById('rClr').value;
+        var cr=parseInt(clr.slice(1,3),16),cg=parseInt(clr.slice(3,5),16),cb=parseInt(clr.slice(5,7),16);
+        ctx.strokeStyle=ctx.fillStyle=filterColorMode?'rgba('+p.r+','+p.g+','+p.b+','+op+')':'rgba('+cr+','+cg+','+cb+','+op+')';
+        var ox=(Math.random()-.5)*jit, oy=(Math.random()-.5)*jit;
+        if(sLen===0){
+          ctx.beginPath();ctx.arc(p.x+ox,p.y+oy,.5+Math.random(),0,Math.PI*2);ctx.fill();
+        }else{
+          ctx.lineWidth=szB+Math.random()*szB*0.5;
+          var cL=sLen*(.7+Math.random()*.6);
+          var cosA=Math.cos(ang),sinA=Math.sin(ang);
+          ctx.beginPath();ctx.moveTo(p.x+ox-cosA*cL/2,p.y+oy-sinA*cL/2);
+          ctx.quadraticCurveTo(p.x+(Math.random()-.5)*jit,p.y+(Math.random()-.5)*jit,p.x+ox+cosA*cL/2,p.y+oy+sinA*cL/2);
+          ctx.stroke();
+          if(filterHatchMode&&p.mag>100){
+            var hA=ang+Math.PI/4;
+            ctx.beginPath();ctx.moveTo(p.x+ox-Math.cos(hA)*cL/3,p.y+oy-Math.sin(hA)*cL/3);
+            ctx.lineTo(p.x+ox+Math.cos(hA)*cL/3,p.y+oy+Math.sin(hA)*cL/3);ctx.stroke();
+          }
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function filterLoop(t){
+    if(!filterPlaying) return;
+    if(t-filterLastFrame>1000/filterFps){redraw();filterLastFrame=t}
+    requestAnimationFrame(filterLoop);
+  }
+
+  // --- PANEL ---
+  document.getElementById('ph').onclick=function(e){e.stopPropagation();document.getElementById('panel').classList.toggle('open')};
+
+  // mode buttons
+  document.querySelectorAll('.mbtn').forEach(function(b){
+    b.onclick=function(e){
+      e.stopPropagation();
+      document.querySelectorAll('.mbtn').forEach(function(x){x.classList.remove('on')});
+      b.classList.add('on'); filterMode=b.dataset.m;
+      processFilter();
+    };
+  });
+
+  // toggles
+  document.getElementById('tColor').onclick=function(e){
+    e.stopPropagation();filterColorMode=!filterColorMode;
+    this.textContent='彩色鉛筆: '+(filterColorMode?'ON':'OFF');
+    this.classList.toggle('on',filterColorMode); redraw();
+  };
+  document.getElementById('tHatch').onclick=function(e){
+    e.stopPropagation();filterHatchMode=!filterHatchMode;
+    this.textContent='自動排線: '+(filterHatchMode?'ON':'OFF');
+    this.classList.toggle('on',filterHatchMode); redraw();
+  };
+
+  // sliders
+  function sl(id,vid,sfx,fn){
+    var el=document.getElementById(id), vel=document.getElementById(vid);
+    el.oninput=function(e){e.stopPropagation();vel.textContent=this.value+(sfx||'');if(fn)fn()};
+  }
+  sl('rSz','vSz','',function(){redraw()});
+  sl('rJt','vJt','',function(){redraw()});
+  sl('rOp','vOp','',function(){redraw()});
+  sl('rClr','vClr','',function(){document.getElementById('vClr').textContent=document.getElementById('rClr').value;redraw()});
+  sl('rSp','vSp','px',function(){doSubsample();redraw()});
+  sl('rSl','vSl','',function(){redraw()});
+  sl('rSn','vSn','',function(){processFilter()});
+  sl('rFp','vFp','',function(){filterFps=parseInt(document.getElementById('rFp').value)});
+
+  document.getElementById('btnPlay').onclick=function(e){
+    e.stopPropagation();filterPlaying=!filterPlaying;
+    this.textContent=filterPlaying?'暫停':'播放動畫';
+    if(filterPlaying) requestAnimationFrame(filterLoop);
+  };
+  document.getElementById('btnRescan').onclick=function(e){e.stopPropagation();processFilter()};
+
+  // prevent panel clicks from drawing
+  document.getElementById('panel').addEventListener('mousedown',function(e){e.stopPropagation()});
+  document.getElementById('panel').addEventListener('touchstart',function(e){e.stopPropagation()},{passive:false});
+  document.getElementById('bar').addEventListener('mousedown',function(e){e.stopPropagation()});
+  document.getElementById('bar').addEventListener('touchstart',function(e){e.stopPropagation()},{passive:false});
+
+  init();
+}();
+</script>
+</body>
+</html>
